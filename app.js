@@ -1,6 +1,6 @@
 'use strict';
 /* Ringtagebuch – NuvaRing & Endometriose. Alle Daten bleiben im localStorage des Geräts. */
-const APP_VERSION = '2.0.0'; // wird von werkzeug/paket.sh aus VERSION gesetzt
+const APP_VERSION = '2.0.1'; // wird von werkzeug/paket.sh aus VERSION gesetzt
 
 // ---------- Speicher ----------
 const KEYS = { settings: 'nuv.settings', entries: 'nuv.entries', backup: 'nuv.lastBackup', seen: 'nuv.seenVersion', intro: 'nuv.intro', doctor: 'nuv.doctor' };
@@ -715,15 +715,25 @@ function aiText() {
   if (open.length) txt += '\n\nMEINE OFFENEN FRAGEN AN DIE ÄRZTIN\n' + open.map(q => '- ' + q.t).join('\n');
   return txt + '\n\nTAGESDATEN\n\n' + aiDays();
 }
-async function aiCopy() {
-  const txt = aiText();
-  try { await navigator.clipboard.writeText(txt); toast('Kopiert ✓ Jetzt in der KI-App einfügen'); return; } catch (e) { /* weiter mit Ausweichweg */ }
+// In die Zwischenablage kopieren (mit Ausweichweg für ältere Browser)
+async function copyText(txt, okMsg, failMsg) {
+  try { await navigator.clipboard.writeText(txt); toast(okMsg); return; } catch (e) { /* weiter mit Ausweichweg */ }
   const ta = document.createElement('textarea');
   ta.value = txt; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
   document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, txt.length);
   const ok = document.execCommand && document.execCommand('copy');
   ta.remove();
-  toast(ok ? 'Kopiert ✓ Jetzt in der KI-App einfügen' : 'Kopieren ging nicht – bitte „Als Datei teilen“ nutzen');
+  toast(ok ? okMsg : failMsg);
+}
+const aiCopy = () => copyText(aiText(), 'Kopiert ✓ Jetzt in der KI-App einfügen', 'Kopieren ging nicht – bitte „Als Datei teilen“ nutzen');
+// Adresse, unter der diese App gerade läuft (ohne „index.html“ und Zusätze)
+const appUrl = () => location.href.replace(/[?#].*$/, '').replace(/index\.html$/, '');
+async function shareUrl() {
+  const url = appUrl();
+  try {
+    if (navigator.share) { await navigator.share({ title: 'Ringtagebuch', url }); return; }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  copyText(url, 'Adresse kopiert ✓', 'Kopieren ging nicht – bitte die Adresse abschreiben');
 }
 function analysisParts() {
   const res = analysisData();
@@ -881,6 +891,10 @@ function settingsHTML() {
   <div class="card"><h2 style="margin-top:0">Einführung</h2>
     <p class="muted">Alle Funktionen der App, kurz erklärt und animiert.</p>
     <p><button class="btn ghost" data-action="intro">Einführung ansehen</button></p></div>
+  <div class="card"><h2 style="margin-top:0">Adresse der App</h2>
+    <p class="url" id="app-url">${esc(appUrl())}</p>
+    <div class="btn-row"><button class="btn ghost small" data-action="copyurl">Kopieren</button><button class="btn ghost small" data-action="shareurl">Teilen</button></div>
+    <p class="muted">Unter dieser Adresse ist die App auf diesem Gerät gespeichert. Die Einträge gehören zu genau dieser Adresse – öffne die App deshalb immer über dieselbe.</p></div>
   ${doctorHTML()}
   <div class="card"><h2 style="margin-top:0">Was möchtest du erfassen?</h2>
     <p class="muted">Alles ist freiwillig. Schalte aus, was du nicht brauchst – bereits Eingetragenes bleibt erhalten.</p>
@@ -1068,6 +1082,8 @@ view.addEventListener('click', ev => {
     case 'period': period = d.v; break;
     case 'pmonth': { const [y, m] = pMonth.split('-').map(Number); const n = new Date(Date.UTC(y, m - 1 + +d.d, 1)).toISOString().slice(0, 7); if (n <= todayStr().slice(0, 7)) pMonth = n; break; }
     case 'aicopy': aiCopy(); return;
+    case 'copyurl': copyText(appUrl(), 'Adresse kopiert ✓', 'Kopieren ging nicht – bitte die Adresse abschreiben'); return;
+    case 'shareurl': shareUrl(); return;
     case 'intro': showIntro(); return;
     case 'aishare': share(`ringtagebuch-ki-${period === 'month' ? pMonth : todayStr()}.txt`, aiText(), 'text/plain'); return;
     case 'addmeal': {

@@ -1,10 +1,6 @@
 {
- "version": "2.0.0",
+ "version": "2.0.1",
  "notes": [
-  "Neu gestaltet: dunkler Modus, Symbole, Schieberegler, Ring-Kreis und ein Kalender, der die Schmerzstärke zeigt.",
-  "Neu: weitere Beschwerden wie Blähbauch, Ernährungs-Merkmale, „Wie gestern“ und Vorschläge beim Essen.",
-  "Neu: Trinken, Bewegung und wie gut Schmerzmittel geholfen haben.",
-  "Neu: Arzttermin mit Fragenliste und der Vergleich mit dem Vormonat in der Auswertung.",
-  "Unter „Mehr“ → „Was möchtest du erfassen?“ kannst du jeden Zusatzbereich ausschalten. Alles ist freiwillig."
+  "Unter „Mehr“ → „Adresse der App“ kannst du die Adresse der App kopieren oder teilen."
  ]
 }

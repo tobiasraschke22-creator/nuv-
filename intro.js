@@ -100,7 +100,7 @@ const INTRO_SLIDES = [
   },
   {
     title: 'Privat und immer aktuell',
-    text: 'Deine Daten bleiben nur auf diesem Handy. Neue Versionen kommen von selbst, wenn du die App öffnest.',
+    text: 'Deine Daten bleiben nur auf diesem Handy. Neue Versionen kommen von selbst, wenn du die App öffnest. Unter „Mehr“ findest du die Adresse der App zum Kopieren oder Teilen.',
     art: `<svg class="ia-lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
       <svg class="ia-sync" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M6 21v-4h4"/></svg>`
   }
