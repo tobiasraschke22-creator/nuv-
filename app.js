@@ -1,10 +1,10 @@
 'use strict';
 /* Ringtagebuch – NuvaRing & Endometriose. Alle Daten bleiben im localStorage des Geräts. */
-const APP_VERSION = '2.1.0'; // wird von werkzeug/paket.sh aus VERSION gesetzt
+const APP_VERSION = '2.1.1'; // wird von werkzeug/paket.sh aus VERSION gesetzt
 
 // ---------- Speicher ----------
 const KEYS = { settings: 'nuv.settings', entries: 'nuv.entries', backup: 'nuv.lastBackup', seen: 'nuv.seenVersion', intro: 'nuv.intro', doctor: 'nuv.doctor',
-  device: 'nuv.device', pushAsk: 'nuv.pushAsk', pushDone: 'nuv.pushDone', pushSync: 'nuv.pushSync' };
+  device: 'nuv.device', pushAsk: 'nuv.pushAsk', pushDone: 'nuv.pushDone', pushSync: 'nuv.pushSync', pushLater: 'nuv.pushLater' };
 const store = {
   get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { alert('Speichern fehlgeschlagen. Ist der Speicher voll oder der private Modus aktiv?'); } }
@@ -213,10 +213,13 @@ function onboardingHTML() {
     <select id="ob-wear"><option value="21">21 Tagen (3 Wochen)</option><option value="28" selected>28 Tagen (4 Wochen)</option><option value="31">31 Tagen</option></select>
     <label for="ob-pause">Ringpause</label>
     <select id="ob-pause"><option value="0" selected>Keine – durchgehende Anwendung</option><option value="7">7 Tage</option></select>
+    ${pushState() === 'ok' ? `<div class="mod"><div><b>Erinnerungen 2× am Tag</b><span>Um 12:30 und 20:30 Uhr eine Mitteilung aufs Handy. Gleich fragt dein Handy, ob die App Mitteilungen senden darf: bitte „Erlauben“ tippen.</span></div>
+      <button type="button" class="switch" role="switch" id="ob-push" aria-checked="true" aria-label="Erinnerungen 2× am Tag" data-action="obpush"></button></div>`
+    : pushState() === 'homescreen' ? '<p class="muted">Erinnerungen 2× am Tag kannst du einschalten, sobald du die App vom Home-Bildschirm öffnest.</p>' : ''}
     <p class="muted">Lässt sich später unter „Mehr“ jederzeit ändern.</p>
     <p><button class="btn" data-action="start">Los geht's</button></p>
   </div>
-  <p class="notice">Alle Daten bleiben auf diesem Gerät und werden nirgends hochgeladen.</p>`;
+  <p class="notice">Deine Einträge bleiben auf diesem Gerät und werden nirgends hochgeladen.</p>`;
 }
 
 const signed = i => i > 0 ? '+' + i : String(i).replace('-', '−');
@@ -784,7 +787,7 @@ async function enablePush() {
 async function disablePush() {
   try { await pushApi({ action: 'unsubscribe' }); } catch (e) { /* trotzdem hier ausschalten */ }
   try { const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) { /* schon weg */ }
-  settings.push = { on: false, times: pushTimes() }; saveSettings(); toast('Mitteilungen ausgeschaltet'); render();
+  settings.push = { on: false, times: pushTimes() }; saveSettings(); store.set(KEYS.pushAsk, 'nein'); toast('Mitteilungen ausgeschaltet'); render();
 }
 // Heute sind alle vier Bereiche ausgefüllt: die zweite Erinnerung entfällt
 function pushDone() {
@@ -1101,8 +1104,12 @@ view.addEventListener('click', ev => {
   switch (a) {
     case 'start': {
       const date = $('ob-date').value || todayStr();
+      const wantPush = $('ob-push') && $('ob-push').getAttribute('aria-checked') === 'true';
       settings = { inserts: [date > todayStr() ? todayStr() : date], wearDays: +$('ob-wear').value, pauseDays: +$('ob-pause').value };
-      saveSettings(); curDate = todayStr(); tab = 'today'; render(true); return;
+      saveSettings(); curDate = todayStr(); tab = 'today'; render(true);
+      // Erinnerungen sind vorausgewählt: die Erlaubnis-Frage muss direkt auf dieses Antippen folgen
+      if (wantPush) enablePush();
+      return;
     }
     case 'scale': {
       const nv = getVal(getE(), d.k) === +d.v ? null : +d.v;
@@ -1165,6 +1172,7 @@ view.addEventListener('click', ev => {
     case 'copyurl': copyText(appUrl(), 'Adresse kopiert ✓', 'Kopieren ging nicht – bitte die Adresse abschreiben'); return;
     case 'shareurl': shareUrl(); return;
     case 'pushon': enablePush(); return;
+    case 'obpush': el.setAttribute('aria-checked', el.getAttribute('aria-checked') !== 'true'); return;
     case 'pushoff': disablePush(); return;
     case 'pushtest': pushApi({ action: 'test' }).then(() => toast('Test-Mitteilung gesendet – kommt gleich')).catch(e => toast(e.message)); return;
     case 'nopush': store.set(KEYS.pushAsk, 'nein'); el.closest('.insight')?.remove(); toast('Geht jederzeit unter „Mehr“'); return;
@@ -1387,33 +1395,60 @@ async function checkUpdate() {
 // Nach einem Update einmal zeigen, was neu ist
 async function whatsNew() {
   const seen = store.get(KEYS.seen, null);
-  if (seen === APP_VERSION) return;
+  if (seen === APP_VERSION) return false;
   store.set(KEYS.seen, APP_VERSION);
-  if (!seen || !settings) return; // Erstinstallation: nichts zeigen
+  if (!seen || !settings) return false; // Erstinstallation: nichts zeigen
   try {
     const v = await serverVersion();
-    if (v.version !== APP_VERSION || !(v.notes || []).length) return;
+    if (v.version !== APP_VERSION || !(v.notes || []).length) return false;
     const el = document.createElement('div');
     el.className = 'sheet-wrap';
+    const askPush = !pushOn() && pushState() === 'ok' && store.get(KEYS.pushAsk, null) !== 'nein';
     el.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="news-title">
       <h2 id="news-title">Neu in Version ${esc(APP_VERSION)}</h2>
       <ul>${v.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>
-      <button class="btn" data-close>Alles klar</button>
+      ${askPush ? `<p class="muted">Die Erinnerungen sind bei dir noch aus. Ein Tipp genügt, dann fragt dein Handy, ob die App Mitteilungen senden darf.</p>
+      <button class="btn" data-push>Erinnerungen einschalten</button>
+      <button class="btn ghost" data-close style="width:100%;margin-top:8px">Später</button>` : '<button class="btn" data-close>Alles klar</button>'}
       <button class="btn ghost" data-intro style="width:100%;margin-top:8px">Einführung ansehen</button></div>`;
     document.body.appendChild(el);
     requestAnimationFrame(() => el.classList.add('show'));
     const close = () => { el.classList.remove('show'); setTimeout(() => el.remove(), 400); };
     el.addEventListener('click', ev => {
       if (ev.target.closest('[data-intro]')) { close(); showIntro(); return; }
-      if (ev.target === el || ev.target.closest('[data-close]')) close();
+      if (ev.target.closest('[data-push]')) { close(); enablePush(); return; }
+      if (ev.target === el || ev.target.closest('[data-close]')) { if (askPush) store.set(KEYS.pushLater, todayStr()); close(); }
     });
-    el.querySelector('[data-close]').focus();
-  } catch (e) { /* offline: beim nächsten Mal nicht erneut zeigen, ist nicht schlimm */ }
+    (el.querySelector('[data-push]') || el.querySelector('[data-close]')).focus();
+    return true;
+  } catch (e) { return false; /* offline: beim nächsten Mal nicht erneut zeigen, ist nicht schlimm */ }
+}
+// Beim Öffnen der App: Sind die Erinnerungen noch aus, einmal am Tag freundlich fragen
+function pushPrompt() {
+  if (!settings || pushOn() || pushState() !== 'ok' || store.get(KEYS.pushAsk, null) === 'nein') return;
+  if (store.get(KEYS.pushLater, '') === todayStr() || document.querySelector('.sheet-wrap, .intro')) return;
+  const el = document.createElement('div');
+  el.className = 'sheet-wrap';
+  el.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="ask-title">
+    <h2 id="ask-title">Sollen wir dich erinnern?</h2>
+    <p class="muted">Die App kann dich 2× am Tag ans Eintragen erinnern, um ${pushTimes().join(' und ')} Uhr. Ein Tipp genügt, dann fragt dein Handy, ob die App Mitteilungen senden darf: bitte „Erlauben“ tippen.</p>
+    <button class="btn" data-push>Erinnerungen einschalten</button>
+    <div class="btn-row" style="margin-top:8px"><button class="btn ghost" data-later style="flex:1">Später</button><button class="btn ghost" data-never style="flex:1">Nein danke</button></div></div>`;
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  const close = () => { el.classList.remove('show'); setTimeout(() => el.remove(), 400); };
+  el.addEventListener('click', ev => {
+    if (ev.target.closest('[data-push]')) { close(); enablePush(); return; }
+    if (ev.target.closest('[data-never]')) { store.set(KEYS.pushAsk, 'nein'); close(); toast('Geht jederzeit unter „Mehr“'); return; }
+    if (ev.target === el || ev.target.closest('[data-later]')) { store.set(KEYS.pushLater, todayStr()); close(); }
+  });
+  el.querySelector('[data-push]').focus();
 }
 
 render(true);
 setTimeout(checkUpdate, 1500); // auch beim Start: gibt es auf der DiskStation schon eine neuere Version?
-if (!introSeen()) showIntro(() => whatsNew()); else whatsNew();
+const afterStart = async () => { if (!(await whatsNew())) setTimeout(pushPrompt, 700); };
+if (!introSeen()) showIntro(afterStart); else afterStart();
 // Offline-Speicher anmelden; eine fertig geladene neue Version gleich übernehmen lassen
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'open-today') { tab = 'today'; curDate = todayStr(); render(true); } });

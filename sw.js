@@ -1,4 +1,4 @@
-const CACHE = 'ringtagebuch-2.1.0'; // wird von werkzeug/paket.sh aus VERSION gesetzt
+const CACHE = 'ringtagebuch-2.1.1'; // wird von werkzeug/paket.sh aus VERSION gesetzt
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icons.js', 'intro.js', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 // Beim Installieren einer Version alle Dateien auf einmal frisch vom Server speichern (für offline).

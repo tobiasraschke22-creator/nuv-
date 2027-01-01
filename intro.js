@@ -48,7 +48,7 @@ const INTRO_SLIDES = [
   },
   {
     title: 'Ring & Erinnerungen',
-    text: 'Der Kreis zeigt, wie weit der Ring ist, und sagt dir, wann gewechselt wird. Auf Wunsch schickt dir die App 2× am Tag eine Mitteilung ans Eintragen, und dein Kalender erinnert am Wechseltag.',
+    text: 'Der Kreis zeigt, wie weit der Ring ist, und sagt dir, wann gewechselt wird. Die App erinnert dich 2× am Tag per Mitteilung ans Eintragen (beim Einrichten schon eingeschaltet), und dein Kalender erinnert am Wechseltag.',
     art: `<svg class="ia-ring" viewBox="0 0 120 120" aria-hidden="true"><defs><linearGradient id="iarg" x1="1" y1=".5" x2="0" y2=".5"><stop offset="0" stop-color="#f797ad"/><stop offset=".5" stop-color="#f7c3a4"/><stop offset="1" stop-color="#bfe96a"/></linearGradient></defs><circle cx="60" cy="60" r="48" class="ia-ring-bg"/><circle cx="60" cy="60" r="48" class="ia-ring-fg" stroke="url(#iarg)" pathLength="1"/><text x="60" y="58" text-anchor="middle" class="ia-ring-n">13</text><text x="60" y="76" text-anchor="middle" class="ia-ring-s">von 28</text></svg>
       <div class="ia-bells"><span style="--d:0">🔔 12:30 Ringtagebuch</span><span style="--d:1">🔔 20:30 Ringtagebuch</span></div>`
   },

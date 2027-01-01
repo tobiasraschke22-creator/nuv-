@@ -1,2 +1,2 @@
-Neu: Erinnerungen 2× am Tag als Mitteilung aufs Handy. Einschalten unter „Mehr“ → „Erinnerungen ans Tagebuch“.
-Hast du schon alle vier Bereiche ausgefüllt, entfällt die zweite Erinnerung.
+Neu: Erinnerungen 2× am Tag als Mitteilung aufs Handy. Tipp einfach auf „Erinnerungen einschalten“ und dann auf „Erlauben“.
+Hast du schon alle vier Bereiche ausgefüllt, entfällt die zweite Erinnerung. Die Uhrzeiten stellst du unter „Mehr“ ein.

@@ -34,15 +34,16 @@ const readGuarded = f => { try { const r = fs.readFileSync(`${DATA}/${f}`, 'utf8
   const p = await ctx.newPage();
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto(BASE); await p.click('[data-action=start]'); await p.evaluate(() => navigator.serviceWorker.ready);
-  ok((await p.textContent('#view')).includes('Soll dich die App 2× am Tag erinnern?'), 'Hinweis auf „Heute“: Mitteilungen einschalten');
-  await p.click('[data-tab=settings]');
-  ok(await p.isVisible('[data-action=pushon]'), '„Mitteilungen einschalten“ unter „Mehr“');
-  await p.fill('#push-1', '21:15'); await p.dispatchEvent('#push-1', 'change');
-  await p.$eval('[data-action=pushon]', b => b.click());
+  // Einrichtung: Schalter „Erinnerungen 2× am Tag“ ist vorausgewählt, „Los geht's“ schaltet sie ein
   await p.waitForFunction(() => /eingeschaltet|nicht|ging|Synology/.test(document.getElementById('toast')?.textContent || ''), null, { timeout: 30000 }).catch(() => {});
   const toast = await p.textContent('#toast').catch(() => '');
   if (/eingeschaltet/.test(toast)) {
-    const devs = readGuarded('geraete.php') || {};
+    let devs = readGuarded('geraete.php') || {};
+    ok(Object.keys(devs).length === 1 && Object.values(devs)[0].times.join() === '12:30,20:30', 'Einrichtung: Erinnerungen standardmäßig eingeschaltet (12:30 und 20:30)');
+    ok(!(await p.textContent('#view')).includes('Soll dich die App 2× am Tag erinnern?'), 'Kein Hinweis auf „Heute“, weil schon eingeschaltet');
+    await p.click('[data-tab=settings]');
+    await p.fill('#push-1', '21:15'); await p.dispatchEvent('#push-1', 'change'); await p.waitForTimeout(500);
+    devs = readGuarded('geraete.php') || {};
     const d = Object.values(devs)[0] || {};
     ok(Object.keys(devs).length === 1 && d.times[1] === '21:15' && /^https:\/\//.test(d.endpoint) && d.tz, 'Gerät auf der Synology angemeldet (mit Uhrzeiten und Zeitzone)');
     ok(await p.isVisible('[data-action=pushtest]') && await p.isVisible('[data-action=pushoff]'), 'Eingeschaltet: Test und Ausschalten sichtbar');
@@ -60,6 +61,27 @@ const readGuarded = f => { try { const r = fs.readFileSync(`${DATA}/${f}`, 'utf8
     ok(Object.values(readGuarded('geraete.php'))[0].done === today, 'Alle vier Bereiche erfasst: Synology weiß, dass die zweite Erinnerung entfällt');
     await p.click('[data-tab=settings]'); await p.$eval('[data-action=pushoff]', b => b.click()); await p.waitForTimeout(800);
     ok(Object.keys(readGuarded('geraete.php') || {}).length === 0 && await p.isVisible('[data-action=pushon]'), 'Ausschalten meldet das Gerät ab');
+    // Nach einem Update (bisher aus): „Was ist neu“ bietet „Erinnerungen einschalten“ an
+    await p.evaluate(() => { localStorage.setItem('nuv.seenVersion', '"1.0.0"'); localStorage.removeItem('nuv.pushAsk'); });
+    await p.reload(); await p.waitForSelector('.sheet-wrap.show [data-push]', { timeout: 5000 }).catch(() => {});
+    ok(await p.isVisible('.sheet [data-push]'), '„Was ist neu“: Knopf „Erinnerungen einschalten“');
+    await p.click('.sheet [data-push]'); await p.waitForTimeout(1200);
+    ok(Object.keys(readGuarded('geraete.php') || {}).length === 1, 'Ein Tipp im „Was ist neu“-Fenster schaltet sie ein');
+    // Beim Öffnen: Sind die Erinnerungen aus, fragt ein Fenster (Später = morgen wieder, Nein danke = nie wieder)
+    await p.click('[data-tab=settings]'); await p.$eval('[data-action=pushoff]', b => b.click()); await p.waitForTimeout(800);
+    await p.evaluate(() => localStorage.removeItem('nuv.pushAsk'));
+    await p.reload(); await p.waitForTimeout(1500);
+    ok(await p.isVisible('.sheet [data-later]') && (await p.textContent('.sheet')).includes('Sollen wir dich erinnern?'), 'Beim Öffnen: Fenster „Sollen wir dich erinnern?“');
+    await p.click('.sheet [data-later]'); await p.reload(); await p.waitForTimeout(1500);
+    ok(!(await p.$('.sheet')), '„Später“: heute nicht noch einmal');
+    await p.evaluate(() => localStorage.setItem('nuv.pushLater', '"2000-01-01"'));
+    await p.reload(); await p.waitForTimeout(1500);
+    ok(await p.isVisible('.sheet [data-push]'), 'Am nächsten Tag fragt es wieder');
+    await p.click('.sheet [data-push]'); await p.waitForTimeout(1200);
+    ok(Object.keys(readGuarded('geraete.php') || {}).length === 1, 'Ein Tipp im Fenster schaltet die Erinnerungen ein');
+    await p.click('[data-tab=settings]'); await p.$eval('[data-action=pushoff]', b => b.click()); await p.waitForTimeout(800);
+    await p.reload(); await p.waitForTimeout(1500);
+    ok(!(await p.$('.sheet')), 'Selbst ausgeschaltet: kein Nachfragen');
   } else {
     ok(false, 'Einschalten: ' + toast);
   }
