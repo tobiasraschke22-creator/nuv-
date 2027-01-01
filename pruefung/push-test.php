@@ -1,0 +1,52 @@
+<?php
+// Logik der Erinnerungen (ohne Netz): php pruefung/push-test.php
+$dir = sys_get_temp_dir() . '/rt-push-' . bin2hex(random_bytes(4));
+mkdir($dir, 0770);
+define('RT_TEST', 1);
+define('RT_DATA_DIR', $dir);
+require __DIR__ . '/../push.php';
+$fails = 0;
+function ok($c, $m) { global $fails; echo ($c ? 'PASS ' : 'FAIL ') . $m . "\n"; if (!$c) $fails++; }
+$sent = []; $reply = 201;
+$GLOBALS['rt_sender'] = function ($dev, $msg) use (&$sent, &$reply) { $sent[] = $msg; return $reply; };
+$key = rt_ec_new(); $p256 = rt_b64url(rt_ec_raw_public($key)); $auth = rt_b64url(random_bytes(16));
+$id = 'geraet-test-0123456789';
+$berlin = new DateTimeZone('Europe/Berlin');
+$at = function ($s) use ($berlin) { return (new DateTime($s, $berlin))->getTimestamp(); };
+$dev = function () use ($id) { $d = rt_read('geraete.php'); return isset($d[$id]) ? $d[$id] : null; };
+$reset = function () use ($id) { $d = rt_read('geraete.php'); $d[$id]['sent'] = []; $d[$id]['done'] = ''; rt_write('geraete.php', $d); };
+
+[$c] = rt_handle(['action' => 'subscribe', 'id' => $id, 'endpoint' => 'https://web.push.apple.com/abc', 'keys' => ['p256dh' => $p256, 'auth' => $auth], 'times' => ['12:30', '20:30'], 'tz' => 'Europe/Berlin'], 'https://raschket.synology.me');
+ok($c === 200 && $dev()['times'] === ['12:30', '20:30'] && $dev()['base'] === 'https://raschket.synology.me', 'Gerät anmelden');
+$raw = file_get_contents($dir . '/geraete.php');
+ok(strpos($raw, "<?php http_response_code(404); exit; ?>\n") === 0, 'Datei mit Schutzkopf (nie als Text abrufbar)');
+$cfg = rt_read('config.php');
+ok(!empty($cfg['vapid']['public']) && strlen($cfg['cron_token']) >= 30, 'Schlüssel und Hintergrund-Kennwort angelegt');
+$reset();
+$sent = []; rt_run_due($at('2027-01-05 12:00')); ok(count($sent) === 0, 'Vor der Uhrzeit: keine Erinnerung');
+$sent = []; rt_run_due($at('2027-01-05 12:31')); ok(count($sent) === 1 && strpos($sent[0]['body'], 'bis jetzt') !== false, '12:31: erste Erinnerung');
+$sent = []; rt_run_due($at('2027-01-05 12:36')); ok(count($sent) === 0, 'Nicht doppelt schicken');
+rt_handle(['action' => 'done', 'id' => $id, 'date' => '2027-01-05'], '');
+$sent = []; rt_run_due($at('2027-01-05 20:31')); ok(count($sent) === 0, 'Heute alles erfasst: zweite Erinnerung entfällt');
+$sent = []; rt_run_due($at('2027-01-06 20:31')); ok(count($sent) === 1 && strpos($sent[0]['body'], 'Tag') !== false, 'Nächster Tag 20:31: zweite Erinnerung (erste nicht mehr nachgeholt)');
+$sent = []; rt_run_due($at('2027-01-07 15:20')); ok(count($sent) === 1, 'DiskStation war aus: erste Erinnerung bis 3 Stunden später nachgeholt');
+$sent = []; rt_run_due($at('2027-01-08 16:00')); ok(count($sent) === 0, 'Mehr als 3 Stunden zu spät: nicht mehr nachholen');
+$sent = []; rt_run_due((new DateTime('2027-01-09 12:31', new DateTimeZone('America/New_York')))->getTimestamp());
+ok(count($sent) === 0, 'Zeitzone des Geräts zählt (12:31 in New York ist nicht 12:31 in Berlin)');
+[$c, $o] = rt_handle(['action' => 'test', 'id' => $id], '');
+ok($c === 200 && end($sent)['tag'] === 'test', 'Test-Mitteilung');
+$reset(); $reply = 410;
+rt_run_due($at('2027-01-10 12:31'));
+ok($dev() === null, 'Gerät hat Mitteilungen abbestellt (410): wird entfernt');
+$reply = 201;
+[$c] = rt_handle(['action' => 'subscribe', 'id' => 'kurz'], ''); ok($c === 400, 'Ungültige Geräte-Kennung abgelehnt');
+[$c] = rt_handle(['action' => 'subscribe', 'id' => $id, 'endpoint' => 'https://web.push.apple.com/x', 'keys' => ['p256dh' => $p256, 'auth' => $auth], 'times' => ['25:00', '20:30']], '');
+ok($c === 400, 'Ungültige Uhrzeit abgelehnt');
+ok(!rt_endpoint_ok('https://evil.example/push') && rt_endpoint_ok('https://web.push.apple.com/abc') && rt_endpoint_ok('https://fcm.googleapis.com/fcm/send/x'), 'Nur echte Mitteilungsdienste');
+for ($i = 0; $i < 12; $i++) rt_handle(['action' => 'subscribe', 'id' => 'viele-geraete-' . str_pad($i, 6, '0', STR_PAD_LEFT), 'endpoint' => 'https://web.push.apple.com/' . $i, 'keys' => ['p256dh' => $p256, 'auth' => $auth], 'times' => ['08:00', '21:00']], '');
+ok(count(rt_read('geraete.php')) === 10, 'Höchstens 10 Geräte');
+[$c] = rt_handle(['action' => 'unsubscribe', 'id' => 'viele-geraete-000011'], '');
+ok($c === 200 && !isset(rt_read('geraete.php')['viele-geraete-000011']), 'Abmelden');
+array_map('unlink', glob($dir . '/*')); rmdir($dir);
+echo $fails ? "$fails FEHLER\n" : "ALLES OK\n";
+exit($fails ? 1 : 0);

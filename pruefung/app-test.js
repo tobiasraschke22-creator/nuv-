@@ -1,13 +1,17 @@
 const { chromium, devices } = require('playwright');
 const fs = require('fs');
-// Aufruf über pruefung/test.sh. Läuft am zuverlässigsten ab dem 5. eines Monats (Testdaten liegen relativ zu heute).
+// Aufruf über pruefung/test.sh. Testdaten liegen relativ zu heute; in den ersten Tagen eines Monats prüft der Test
+// die Monatsauswertung am Vormonat (der laufende Monat hat dann noch zu wenige Tage).
 const SP = process.argv[2];
 const BASE = process.env.BASE;
 const VERSION = require('fs').readFileSync(__dirname + '/../VERSION', 'utf8').trim();
 const now = new Date();
 const monthOf = d => d.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
-const MONTH = monthOf(now), PREV = monthOf(new Date(now.getFullYear(), now.getMonth() - 1, 1));
-const FIRST = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1)).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const EARLY = now.getDate() < 5;
+const ref = EARLY ? new Date(now.getFullYear(), now.getMonth() - 1, 1) : now; // Monat, den der Test auswertet
+const CUR = monthOf(now), CURPREV = monthOf(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+const MONTH = monthOf(ref), PREV = monthOf(new Date(ref.getFullYear(), ref.getMonth() - 1, 1));
+const FIRST = new Date(Date.UTC(ref.getFullYear(), ref.getMonth(), 1)).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 (async () => {
   const b = await chromium.launch();
@@ -143,12 +147,13 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   });
   await p.reload(); await p.click('[data-tab=analysis]');
   ok(await p.$eval('#tabs', n => getComputedStyle(n).getPropertyValue('--i').trim()) === '2', 'Tableisten-Kapsel steht auf Auswertung');
-  ok(await p.$eval('.seg.static button.on', b => b.dataset.v) === 'month' && (await p.textContent('.month-nav')).includes(MONTH), 'Standard-Zeitraum: aktueller Monat');
+  ok(await p.$eval('.seg.static button.on', b => b.dataset.v) === 'month' && (await p.textContent('.month-nav')).includes(CUR), 'Standard-Zeitraum: aktueller Monat');
   await p.click('[data-action=pmonth][data-d="-1"]');
-  ok((await p.textContent('.month-nav')).includes(PREV), 'Monat zurückblättern');
+  ok((await p.textContent('.month-nav')).includes(CURPREV), 'Monat zurückblättern');
   ok(await p.$eval('[data-action=pmonth][data-d="1"]', b => !b.disabled), 'Vorblättern möglich');
   await p.click('[data-action=pmonth][data-d="1"]');
   ok(await p.$eval('[data-action=pmonth][data-d="1"]', b => b.disabled), 'Nicht in die Zukunft blättern');
+  if (EARLY) await p.click('[data-action=pmonth][data-d="-1"]'); // Monatsanfang: Vormonat auswerten
   // KI-Auftrag für den Monat
   await p.click('[data-action=section][data-v=tables]'); await p.waitForTimeout(700);
   await p.$eval('[data-action=aicopy]', b => b.click()); await p.waitForTimeout(200);
@@ -202,7 +207,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   const calOf = async sel => { await p.click(sel); return p.evaluate(() => window.__cal.pop()); };
   const ics = await calOf('[data-action=ics]');
   ok(ics.includes('SUMMARY:Ring wechseln') && (ics.match(/BEGIN:VEVENT/g) || []).length === 24 && ics.includes('T080000') && ics.includes('T200000'), 'ICS: 12 Wechsel × 2 Erinnerungen');
-  const diary = await calOf('[data-action=icsdiary]'); ok(diary.includes('RRULE:FREQ=DAILY'), 'ICS: tägliche Tagebuch-Erinnerung');
+  ok((await p.textContent('#push')).includes('Home-Bildschirm'), 'Mitteilungen: Hinweis, dass es auf dem iPhone nur vom Home-Bildschirm geht');
   const csv = await grab('[data-action=csv]'); ok(csv.split('\r\n').length === 42 && csv.includes('Laune') && csv.includes('Symptome-Notiz') && csv.includes('krampfartig'), 'CSV: 41 Tage + Kopfzeile');
   await p.screenshot({ path: `${SP}/settings.png`, fullPage: true });
   ok((await p.textContent('#app-url')).trim() === BASE, 'Mehr: Adresse der App wird angezeigt');

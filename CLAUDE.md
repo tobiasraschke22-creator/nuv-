@@ -1,8 +1,9 @@
 # Ringtagebuch – Hinweise für Änderungen
 
-Symptomtagebuch für NuvaRing und Endometriose. Statische Web-App (PWA) für das iPhone, ausgeliefert
-als Synology-Paket (`.spk`) über Web Station unter `/ringtagebuch/`. Alle Gesundheitsdaten bleiben im
-`localStorage` des Handys, nie auf dem Server.
+Symptomtagebuch für NuvaRing und Endometriose. Web-App (PWA) für das iPhone, ausgeliefert als Synology-Paket
+(`.spk`) über Web Station (PHP wie NununuMe) unter `/ringtagebuch/`. Alle Gesundheitsdaten bleiben im
+`localStorage` des Handys, nie auf dem Server. Der Server kennt nur die Mitteilungs-Anmeldung der Geräte
+(`push.php`: Geräte-Kennung, Mitteilungsadresse, zwei Uhrzeiten, Zeitzone, „heute alles erfasst“).
 
 ## Pflicht bei jeder Änderung
 
@@ -31,15 +32,16 @@ als Synology-Paket (`.spk`) über Web Station unter `/ringtagebuch/`. Alle Gesun
 | `icons.js` | Symbole (`ICONS`, `icon()`), von App und Einführung genutzt; die Tableisten-Symbole stehen zusätzlich direkt in `index.html` |
 | `intro.js` | Einführung (Startbildschirm), wird vor `app.js` geladen |
 | `style.css` | Alle Farben als Variablen: hell in `:root`, dunkel im `prefers-color-scheme: dark`-Block. Bauteile nutzen nur Variablen. |
-| `sw.js` | Offline-Speicher. **Greift online bewusst nicht ein** (sonst blieb beim Update manchmal das Öffnen hängen, nachgestellt im Update-Test); nur offline kommt die beim Installieren gespeicherte Version |
+| `push.php` | Erinnerungen 2× am Tag per Web Push (Verschlüsselung wie NununuMe, ohne Bibliotheken). Daten in `data/*.php` mit Schutzkopf. Die Hintergrund-Aufgabe `werkzeug/spk/bin/hintergrund.sh` ruft alle 5 Minuten `push.php?cron=…` auf. Bei Paket-Updates sichern `preupgrade`/`postupgrade` den Ordner `data/` |
+| `sw.js` | Empfängt Mitteilungen (`push`, `notificationclick`). Offline-Speicher. **Greift online bewusst nicht ein** (sonst blieb beim Update manchmal das Öffnen hängen, nachgestellt im Update-Test); nur offline kommt die beim Installieren gespeicherte Version |
 | `splash/` | iPhone-Startbilder hell/dunkel, erzeugt mit `node werkzeug/startbilder.js` (neu ausführen, wenn sich Icon oder Hintergrundfarben ändern) |
 | `version.json` | von `paket.sh` erzeugt; die App vergleicht sie beim Zurückkehren aus dem Hintergrund |
 | `werkzeug/` | `paket.sh` und `spk/` (Synology-Paket nach dem Muster von NununuMe, aber statisch, ohne PHP) |
-| `pruefung/` | `test.sh`, `app-test.js`, `update-test.js` (Playwright, iPhone-Emulation) |
+| `pruefung/` | `test.sh`, `app-test.js`, `update-test.js` (Playwright, iPhone-Emulation), `push-test.php` (Logik), `push-crypto-test.js` (Verschlüsselung unabhängig entschlüsseln), `push-http-test.js` (App ↔ `php -S`, vollwertiges Chromium) |
 
 Daten im `localStorage`: `nuv.settings` (Einsetzdaten, Ring-Rhythmus, `modules` = ein/aus der Zusatzbereiche),
 `nuv.entries` (Einträge je Tag), `nuv.doctor` (Arzttermin, Fragen, Notizen), `nuv.lastBackup`, `nuv.seenVersion`,
-`nuv.intro`. Alte Einträge müssen nach jedem Update lesbar bleiben; neue Felder sind immer optional.
+`nuv.intro`, `nuv.device` (zufällige Geräte-Kennung für Mitteilungen), `nuv.pushAsk`/`pushDone`/`pushSync`. `settings.push` = {on, times}. Alte Einträge müssen nach jedem Update lesbar bleiben; neue Felder sind immer optional.
 
 Felder je Tag: `pain`, `painDay` {m,n,a}, `painAreas`, `cramps`, `diarrhea`, `bleeding`, `symptoms`, `symNote`, `meals`
 [{time,text,amount}], `foodTags`, `foodNote`, `mood`, `anxiety`, `anger`, `stress`, `note`, `sleep`, `energy`, `water`,

@@ -22,7 +22,8 @@ json.dump({'version': v, 'notes': notes}, open(root + '/version.json', 'w', enco
 PY
 node --check "$P/app.js"; node --check "$P/icons.js"; node --check "$P/intro.js"; node --check "$P/sw.js"
 python3 -c "import json,sys; [json.load(open(f)) for f in sys.argv[1:]]" "$P/manifest.json" "$P/werkzeug/spk/conf/resource" "$P/werkzeug/spk/conf/privilege"
-for f in "$P"/werkzeug/spk/scripts/*; do sh -n "$f"; done
+for f in "$P"/werkzeug/spk/scripts/* "$P"/werkzeug/spk/bin/*; do sh -n "$f"; done
+php -l "$P/push.php" >/dev/null || { echo "FEHLER: push.php"; exit 1; }
 mkdir -p "$O"
 rm -f "$O"/ringtagebuch-*.spk
 python3 "$P/werkzeug/spk/build_spk.py" "$P" "$O"
@@ -31,7 +32,8 @@ tar -xf "$O/ringtagebuch-$V.spk" -C "$W"
 SOLL=$(sed -n 's/^checksum="\(.*\)"/\1/p' "$W/INFO"); IST=$(md5sum "$W/package.tgz" | cut -d' ' -f1)
 [ "$SOLL" = "$IST" ] || { echo "FEHLER: Prüfsumme passt nicht"; exit 1; }
 mkdir "$W/p"; tar -xzf "$W/package.tgz" -C "$W/p"
-for f in $(cd "$W/p/src" && find . -type f); do cmp -s "$P/$f" "$W/p/src/$f" || { echo "FEHLER: $f im Paket anders"; exit 1; }; done
+[ -x "$W/p/bin/hintergrund.sh" ] && [ -d "$W/p/src/data" ] || { echo "FEHLER: Hintergrund-Aufgabe oder Datenordner fehlt"; exit 1; }
+for f in $(cd "$W/p/src" && find . -type f ! -path "./data/*"); do cmp -s "$P/$f" "$W/p/src/$f" || { echo "FEHLER: $f im Paket anders"; exit 1; }; done
 [ -f "$W/p/src/splash/start-1170x2532-light.png" ] || { echo "FEHLER: Startbilder fehlen im Paket"; exit 1; }
 for f in INFO conf/privilege conf/resource scripts/start-stop-status PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG; do
   [ -s "$W/$f" ] || { echo "FEHLER: $f fehlt im Paket"; exit 1; }

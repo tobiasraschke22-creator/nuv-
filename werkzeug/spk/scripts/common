@@ -1,0 +1,7 @@
+#!/bin/sh
+# Ringtagebuch – gemeinsame Werte für die Paket-Skripte (Aufbau wie NununuMe)
+WEB_DIR="/var/services/web_packages/ringtagebuch"
+DATA_DIR="${WEB_DIR}/data"
+VAR_DIR="${SYNOPKG_PKGVAR:-/var/packages/ringtagebuch/var}"
+PID_FILE="${VAR_DIR}/hintergrund.pid"
+LOG_FILE="${VAR_DIR}/hintergrund.log"

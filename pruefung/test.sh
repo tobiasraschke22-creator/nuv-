@@ -26,4 +26,13 @@ echo "   $(grep -c '^PASS' "$Q/app.txt") bestanden"
 echo "== Update-Test ($V → $N)"
 BASE=http://127.0.0.1:8402/ringtagebuch/ OLD=$V NEW=$N node "$P/pruefung/update-test.js" "$Q/upd" | tee "$Q/upd.txt" | grep -vE '^PASS' || true
 echo "   $(grep -c '^PASS' "$Q/upd.txt") bestanden"
-grep -q 'ALLES OK' "$Q/app.txt" && grep -q 'ALLES OK' "$Q/upd.txt"
+echo "== Mitteilungen: Logik, Verschlüsselung, Server"
+php "$P/pruefung/push-test.php" > "$Q/push.txt" 2>&1; node "$P/pruefung/push-crypto-test.js" >> "$Q/push.txt" 2>&1
+mkdir -p "$Q/php/ringtagebuch" && cp -r "$Q"/x/src/. "$Q/php/ringtagebuch/"
+php -S 127.0.0.1:8403 -t "$Q/php" >/dev/null 2>&1 & S3=$!
+trap 'kill $S1 $S2 $S3 2>/dev/null' EXIT
+sleep 1
+BASE=http://127.0.0.1:8403/ringtagebuch/ node "$P/pruefung/push-http-test.js" "$Q/php/ringtagebuch/data" >> "$Q/push.txt" 2>&1
+grep -vE '^PASS|ALLES OK' "$Q/push.txt" || true
+echo "   $(grep -c '^PASS' "$Q/push.txt") bestanden"
+grep -q 'ALLES OK' "$Q/app.txt" && grep -q 'ALLES OK' "$Q/upd.txt" && [ "$(grep -c 'ALLES OK' "$Q/push.txt")" = 3 ]

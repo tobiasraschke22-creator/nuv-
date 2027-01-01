@@ -1,4 +1,18 @@
 #!/bin/sh
-# Ringtagebuch speichert keine Daten auf der DiskStation (alles bleibt auf dem Handy),
-# daher ist hier nichts zu sichern oder aufzuräumen. Web Station richtet Dienst und Adresse selbst ein.
-exit 0
+# Vor einem Paket-Update die Mitteilungs-Daten sichern (Web Station ersetzt den Web-Ordner).
+# Ohne Sicherung müsste jedes Gerät die Mitteilungen neu einschalten. Klappt sie nicht, wird das Update abgebrochen.
+. "$(dirname "$0")/common"
+[ -d "${DATA_DIR}" ] || exit 0
+mkdir -p "${VAR_DIR}"
+rm -rf "${VAR_DIR}/daten-vor-update.neu"
+if mkdir -p "${VAR_DIR}/daten-vor-update.neu" && cp -a "${DATA_DIR}/." "${VAR_DIR}/daten-vor-update.neu/" \
+    && : > "${VAR_DIR}/daten-vor-update.neu/.komplett"; then
+    rm -rf "${VAR_DIR}/daten-vor-update"
+    mv "${VAR_DIR}/daten-vor-update.neu" "${VAR_DIR}/daten-vor-update"
+    exit 0
+fi
+rm -rf "${VAR_DIR}/daten-vor-update.neu"
+MSG="Ringtagebuch: Die Daten ließen sich vor dem Update nicht sichern (Speicherplatz?). Das Update wurde abgebrochen, es ist nichts verloren."
+[ -n "${SYNOPKG_TEMP_LOGFILE}" ] && echo "${MSG}" > "${SYNOPKG_TEMP_LOGFILE}"
+echo "${MSG}" >&2
+exit 1

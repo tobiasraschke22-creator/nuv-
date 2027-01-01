@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw
 HERE = os.path.dirname(os.path.abspath(__file__))
 root, out_dir = sys.argv[1], sys.argv[2]
 version = open(os.path.join(root, 'VERSION')).read().strip()
-FILES = ['index.html', 'style.css', 'app.js', 'icons.js', 'intro.js', 'sw.js', 'manifest.json', 'version.json',
+FILES = ['index.html', 'style.css', 'app.js', 'icons.js', 'intro.js', 'sw.js', 'push.php', 'manifest.json', 'version.json',
          'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png']
 FILES += ['splash/' + f for f in sorted(os.listdir(os.path.join(root, 'splash'))) if f.endswith('.png')]  # iPhone-Startbilder
 missing = [f for f in FILES if not os.path.exists(os.path.join(root, f))]
@@ -50,11 +50,15 @@ pkg = io.BytesIO()
 with tarfile.open(fileobj=pkg, mode='w:gz') as t:
     add_dir(t, 'src')
     add_dir(t, 'src/splash')
+    add_dir(t, 'src/data', 0o770)
+    add_bytes(t, 'src/data/index.html', b'')
     for f in FILES:
         add_bytes(t, 'src/' + f, open(os.path.join(root, f), 'rb').read())
+    add_dir(t, 'bin')
+    add_bytes(t, 'bin/hintergrund.sh', open(os.path.join(HERE, 'bin', 'hintergrund.sh'), 'rb').read(), 0o755)
 pkg_bytes = pkg.getvalue()
 
-desc = ('Tagebuch für NuvaRing und Endometriose: Symptome, Essen und Emotionen täglich festhalten und auswerten. '
+desc = ('Tagebuch für NuvaRing und Endometriose: Symptome, Essen und Emotionen täglich festhalten und auswerten, mit Erinnerungen aufs Handy. '
         'Alle Gesundheitsdaten bleiben auf dem Handy. Nach der Installation im Browser http://IP-der-DiskStation/ringtagebuch/ öffnen.')
 info = f'''package="ringtagebuch"
 version="{version}-0001"
@@ -65,7 +69,8 @@ description_ger="{desc}"
 maintainer="Ringtagebuch"
 arch="noarch"
 thirdparty="yes"
-install_dep_packages="WebStation"
+install_dep_packages="WebStation:PHP8.3"
+ctl_stop="yes"
 checksum="{hashlib.md5(pkg_bytes).hexdigest()}"
 '''
 

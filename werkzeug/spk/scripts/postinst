@@ -1,4 +1,7 @@
 #!/bin/sh
-# Ringtagebuch speichert keine Daten auf der DiskStation (alles bleibt auf dem Handy),
-# daher ist hier nichts zu sichern oder aufzuräumen. Web Station richtet Dienst und Adresse selbst ein.
+# Ordner für die Mitteilungs-Daten anlegen (nur Geräte-Kennungen und Uhrzeiten, keine Tagebuch-Einträge)
+. "$(dirname "$0")/common"
+mkdir -p "${DATA_DIR}" "${VAR_DIR}"
+[ -f "${DATA_DIR}/index.html" ] || : > "${DATA_DIR}/index.html"
+chmod 0770 "${DATA_DIR}" 2>/dev/null
 exit 0

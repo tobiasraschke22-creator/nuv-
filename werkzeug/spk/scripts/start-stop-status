@@ -1,7 +1,39 @@
 #!/bin/sh
-# Ringtagebuch hat keinen Hintergrund-Dienst. Start/Stopp schaltet nur die Web-Station-Adresse
-# (übernimmt das Paket-Zentrum über conf/resource).
+# Hintergrund-Dienst: prüft alle 5 Minuten, ob eine Erinnerung fällig ist (wie bei NununuMe).
+. "$(dirname "$0")/common"
+running() {
+    [ -f "${PID_FILE}" ] && kill -0 "$(cat "${PID_FILE}")" 2>/dev/null
+}
 case "$1" in
-    start|stop|prestart|prestop|status) exit 0 ;;
-    *) exit 1 ;;
+    start)
+        mkdir -p "${VAR_DIR}"
+        if running; then exit 0; fi
+        nohup /bin/sh "${SYNOPKG_PKGDEST:-/var/packages/ringtagebuch/target}/bin/hintergrund.sh" >> "${LOG_FILE}" 2>&1 &
+        echo $! > "${PID_FILE}"
+        exit 0
+        ;;
+    stop)
+        if running; then
+            PID="$(cat "${PID_FILE}")"
+            kill "${PID}" 2>/dev/null
+            n=0
+            while kill -0 "${PID}" 2>/dev/null && [ "${n}" -lt 10 ]; do sleep 1; n=$((n + 1)); done
+            kill -9 "${PID}" 2>/dev/null
+        fi
+        rm -f "${PID_FILE}"
+        exit 0
+        ;;
+    status)
+        if running; then exit 0; else exit 3; fi
+        ;;
+    log)
+        echo "${LOG_FILE}"
+        exit 0
+        ;;
+    prestart|prestop)
+        exit 0
+        ;;
+    *)
+        exit 1
+        ;;
 esac

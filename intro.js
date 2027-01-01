@@ -48,9 +48,9 @@ const INTRO_SLIDES = [
   },
   {
     title: 'Ring & Erinnerungen',
-    text: 'Der Kreis zeigt, wie weit der Ring ist, und sagt dir, wann gewechselt wird. Auf Wunsch erinnert dein Kalender am Wechseltag um 8 und um 20 Uhr.',
+    text: 'Der Kreis zeigt, wie weit der Ring ist, und sagt dir, wann gewechselt wird. Auf Wunsch schickt dir die App 2× am Tag eine Mitteilung ans Eintragen, und dein Kalender erinnert am Wechseltag.',
     art: `<svg class="ia-ring" viewBox="0 0 120 120" aria-hidden="true"><defs><linearGradient id="iarg" x1="1" y1=".5" x2="0" y2=".5"><stop offset="0" stop-color="#f797ad"/><stop offset=".5" stop-color="#f7c3a4"/><stop offset="1" stop-color="#bfe96a"/></linearGradient></defs><circle cx="60" cy="60" r="48" class="ia-ring-bg"/><circle cx="60" cy="60" r="48" class="ia-ring-fg" stroke="url(#iarg)" pathLength="1"/><text x="60" y="58" text-anchor="middle" class="ia-ring-n">13</text><text x="60" y="76" text-anchor="middle" class="ia-ring-s">von 28</text></svg>
-      <div class="ia-bells"><span style="--d:0">8:00 Ring wechseln</span><span style="--d:1">20:00 Ring wechseln</span></div>`
+      <div class="ia-bells"><span style="--d:0">🔔 12:30 Ringtagebuch</span><span style="--d:1">🔔 20:30 Ringtagebuch</span></div>`
   },
   {
     title: 'Verlauf',
@@ -100,7 +100,7 @@ const INTRO_SLIDES = [
   },
   {
     title: 'Privat und immer aktuell',
-    text: 'Deine Daten bleiben nur auf diesem Handy. Neue Versionen kommen von selbst, wenn du die App öffnest. Unter „Mehr“ findest du die Adresse der App zum Kopieren oder Teilen.',
+    text: 'Deine Einträge bleiben nur auf diesem Handy, für Erinnerungen kennt die Synology nur die Uhrzeiten. Neue Versionen kommen von selbst, wenn du die App öffnest. Unter „Mehr“ findest du die Adresse der App zum Kopieren oder Teilen.',
     art: `<svg class="ia-lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
       <svg class="ia-sync" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M6 21v-4h4"/></svg>`
   }

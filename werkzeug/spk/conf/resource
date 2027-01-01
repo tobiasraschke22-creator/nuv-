@@ -6,11 +6,31 @@
                 "display_name": "Ringtagebuch",
                 "support_alias": true,
                 "support_server": true,
-                "type": "static",
+                "type": "nginx_php",
                 "root": "ringtagebuch",
                 "index": [
-                    "index.html"
-                ]
+                    "index.html",
+                    "index.php"
+                ],
+                "php": {
+                    "profile_name": "Ringtagebuch",
+                    "profile_desc": "PHP für die App Ringtagebuch (Erinnerungen)",
+                    "backend": 11,
+                    "open_basedir": "/var/services/web_packages/ringtagebuch:/tmp:/var/services/tmp",
+                    "extensions": [
+                        "curl",
+                        "openssl"
+                    ],
+                    "php_settings": {
+                        "date.timezone": "Europe/Berlin",
+                        "max_execution_time": "120"
+                    },
+                    "user": "ringtagebuch",
+                    "group": "http"
+                },
+                "connect_timeout": 60,
+                "read_timeout": 120,
+                "send_timeout": 60
             }
         ],
         "portals": [

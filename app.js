@@ -1,9 +1,10 @@
 'use strict';
 /* Ringtagebuch – NuvaRing & Endometriose. Alle Daten bleiben im localStorage des Geräts. */
-const APP_VERSION = '2.0.1'; // wird von werkzeug/paket.sh aus VERSION gesetzt
+const APP_VERSION = '2.1.0'; // wird von werkzeug/paket.sh aus VERSION gesetzt
 
 // ---------- Speicher ----------
-const KEYS = { settings: 'nuv.settings', entries: 'nuv.entries', backup: 'nuv.lastBackup', seen: 'nuv.seenVersion', intro: 'nuv.intro', doctor: 'nuv.doctor' };
+const KEYS = { settings: 'nuv.settings', entries: 'nuv.entries', backup: 'nuv.lastBackup', seen: 'nuv.seenVersion', intro: 'nuv.intro', doctor: 'nuv.doctor',
+  device: 'nuv.device', pushAsk: 'nuv.pushAsk', pushDone: 'nuv.pushDone', pushSync: 'nuv.pushSync' };
 const store = {
   get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { alert('Speichern fehlgeschlagen. Ist der Speicher voll oder der private Modus aktiv?'); } }
@@ -178,6 +179,7 @@ function updateDots() {
   const n = SECTIONS.filter(x => secDone(x, e)).length;
   const sum = document.getElementById('sum-count');
   if (sum) sum.textContent = `${n} von 4 Bereichen erfasst`;
+  if (n === 4) pushDone();
   if (n === 4 && !celebrated[curDate] && tab === 'today') { celebrated[curDate] = true; celebrate(); }
 }
 // Reiter wechseln: Kapsel gleitet, Inhalt schiebt sich aus der passenden Richtung herein
@@ -288,6 +290,9 @@ function bannersHTML() {
     out.push(`<div class="insight"><b>${doctor.date === todayStr() ? 'Heute' : 'Morgen'} ist dein Arzttermin.</b> ${open ? `${open} offene ${open === 1 ? 'Frage' : 'Fragen'}.` : ''} Den Bericht findest du unter „Auswertung“.
       <br><button class="btn ghost small" data-action="gotab" data-v="settings">Fragen ansehen</button></div>`);
   }
+  if (!pushOn() && !store.get(KEYS.pushAsk, null) && pushState() === 'ok')
+    out.push(`<div class="insight"><b>Soll dich die App 2× am Tag erinnern?</b> Um ${pushTimes().join(' und ')} Uhr kommt dann eine Mitteilung aufs Handy.
+      <div class="btn-row" style="margin-top:6px"><button class="btn small" data-action="pushon">Mitteilungen einschalten</button><button class="btn ghost small" data-action="nopush">Nein danke</button></div></div>`);
   const logged = Object.values(entries).filter(hasData).length;
   const last = store.get(KEYS.backup, null);
   if (logged >= 14 && (!last || dayNum(todayStr()) - dayNum(last) > 30))
@@ -728,6 +733,86 @@ async function copyText(txt, okMsg, failMsg) {
 const aiCopy = () => copyText(aiText(), 'Kopiert ✓ Jetzt in der KI-App einfügen', 'Kopieren ging nicht – bitte „Als Datei teilen“ nutzen');
 // Adresse, unter der diese App gerade läuft (ohne „index.html“ und Zusätze)
 const appUrl = () => location.href.replace(/[?#].*$/, '').replace(/index\.html$/, '');
+// ---------- Mitteilungen: Erinnerungen 2× am Tag, verschickt von der DiskStation (wie bei NununuMe) ----------
+const pushTimes = () => (settings && settings.push && Array.isArray(settings.push.times) ? settings.push.times : ['12:30', '20:30']);
+const pushOn = () => !!(settings && settings.push && settings.push.on) && 'Notification' in window && Notification.permission === 'granted';
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+function pushState() {
+  if (location.protocol !== 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return 'http';
+  if (isIOS && !navigator.standalone) return 'homescreen';
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'unsupported';
+  if (Notification.permission === 'denied') return 'denied';
+  return 'ok';
+}
+function deviceId() {
+  let id = store.get(KEYS.device, null);
+  if (!id) {
+    const b = new Uint8Array(18); crypto.getRandomValues(b);
+    id = btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    store.set(KEYS.device, id);
+  }
+  return id;
+}
+async function pushApi(body) {
+  const r = await fetch('push.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', body: JSON.stringify({ id: deviceId(), ...body }) });
+  let j = {};
+  try { j = await r.json(); } catch (e) { /* keine Antwort als JSON */ }
+  if (!r.ok) throw new Error(j.error || 'Die DiskStation antwortet nicht.');
+  return j;
+}
+const b64uBytes = s => Uint8Array.from(atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+async function pushSubscribe(times) {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    const info = await fetch('push.php?info', { cache: 'no-store' }).then(r => r.json()).catch(() => ({}));
+    if (!info.available || !info.key) throw new Error('Die Synology kann noch keine Mitteilungen senden. Ist das neueste Paket installiert?');
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(info.key) });
+  }
+  const j = sub.toJSON();
+  await pushApi({ action: 'subscribe', endpoint: j.endpoint, keys: j.keys, times, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+}
+async function enablePush() {
+  try {
+    const perm = await Notification.requestPermission(); // muss direkt auf das Antippen folgen (iPhone)
+    if (perm !== 'granted') { toast('Mitteilungen wurden nicht erlaubt'); render(); return; }
+    await pushSubscribe(pushTimes());
+    settings.push = { on: true, times: pushTimes() }; saveSettings(); store.set(KEYS.pushAsk, 'ja');
+    toast('Mitteilungen eingeschaltet ✓'); render();
+  } catch (e) { toast(e.message || 'Einschalten ging nicht'); }
+}
+async function disablePush() {
+  try { await pushApi({ action: 'unsubscribe' }); } catch (e) { /* trotzdem hier ausschalten */ }
+  try { const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) { /* schon weg */ }
+  settings.push = { on: false, times: pushTimes() }; saveSettings(); toast('Mitteilungen ausgeschaltet'); render();
+}
+// Heute sind alle vier Bereiche ausgefüllt: die zweite Erinnerung entfällt
+function pushDone() {
+  if (!pushOn() || curDate !== todayStr() || store.get(KEYS.pushDone, '') === todayStr()) return;
+  pushApi({ action: 'done', date: todayStr() }).then(() => store.set(KEYS.pushDone, todayStr())).catch(() => {});
+}
+// Anmeldung einmal am Tag auffrischen (die Mitteilungsadresse eines Geräts kann sich ändern)
+function pushResync() {
+  if (!pushOn() || pushState() !== 'ok' || store.get(KEYS.pushSync, '') === todayStr()) return;
+  pushSubscribe(pushTimes()).then(() => store.set(KEYS.pushSync, todayStr())).catch(() => {});
+}
+function pushHTML() {
+  const st = pushState(), on = st === 'ok' && pushOn();
+  const why = {
+    http: 'Mitteilungen gehen nur über die sichere Adresse, die mit https:// beginnt. Öffne die App über deine Synology-Adresse (siehe „Adresse der App“).',
+    homescreen: 'Auf dem iPhone gehen Mitteilungen nur in der App vom Home-Bildschirm: In Safari auf Teilen → „Zum Home-Bildschirm“ und die App dann über das Symbol öffnen.',
+    unsupported: 'Dieser Browser kann keine Mitteilungen empfangen.',
+    denied: 'Mitteilungen sind für diese App ausgeschaltet. Erlaube sie in den iPhone-Einstellungen → Mitteilungen → Ringtagebuch.'
+  }[st];
+  return `<div class="card" id="push"><h2 style="margin-top:0">Erinnerungen ans Tagebuch</h2>
+    <p class="muted">Deine Synology schickt dir 2× am Tag eine Mitteilung, auch wenn die App geschlossen ist. Hast du schon alle vier Bereiche ausgefüllt, entfällt die zweite.</p>
+    <div class="row"><label for="push-0" style="margin:0;flex:none">1.</label><input type="time" id="push-0" data-f="push0" value="${pushTimes()[0]}" aria-label="Erste Erinnerung">
+      <label for="push-1" style="margin:0;flex:none">2.</label><input type="time" id="push-1" data-f="push1" value="${pushTimes()[1]}" aria-label="Zweite Erinnerung"></div>
+    ${why ? `<p class="insight">${why}</p>` : on
+      ? `<p class="muted">✓ Auf diesem Gerät eingeschaltet.</p><div class="btn-row"><button class="btn ghost small" data-action="pushtest">Test-Mitteilung</button><button class="btn danger small" data-action="pushoff">Ausschalten</button></div>`
+      : '<p><button class="btn" data-action="pushon">Mitteilungen einschalten</button></p>'}
+    <p class="muted">Dafür kennt die Synology nur die Uhrzeiten und eine zufällige Kennung dieses Geräts, keine Einträge.</p></div>`;
+}
 async function shareUrl() {
   const url = appUrl();
   try {
@@ -899,11 +984,11 @@ function settingsHTML() {
   <div class="card"><h2 style="margin-top:0">Was möchtest du erfassen?</h2>
     <p class="muted">Alles ist freiwillig. Schalte aus, was du nicht brauchst – bereits Eingetragenes bleibt erhalten.</p>
     ${MODULES.map(([k, t, desc]) => `<div class="mod"><div><b>${t}</b><span>${desc}</span></div><button type="button" class="switch" role="switch" aria-checked="${mod(k)}" aria-label="${t}" data-action="module" data-v="${k}"></button></div>`).join('')}</div>
-  <div class="card"><h2 style="margin-top:0">Erinnerungen</h2>
+  ${pushHTML()}
+  <div class="card"><h2 style="margin-top:0">Ringwechsel im Kalender</h2>
     <p class="muted">Kalendertermine mit Hinweis landen im iPhone-Kalender und erinnern auch, wenn die App geschlossen ist. Nach dem Tippen erscheint die Kalender-Vorschau: „Alle hinzufügen“ wählen.</p>
     <p><button class="btn" data-action="ics">Ringwechsel: 2× am Tag erinnern</button></p>
     <p class="muted">Erinnert am Wechseltag um 8:00 und 20:00 Uhr, für die nächsten 12 Ringe. Wenn der Wechsel einmal an einem anderen Tag war, hier neu laden.</p>
-    <p><button class="btn ghost" data-action="icsdiary">Täglich um 20:30 ans Tagebuch erinnern</button></p>
   </div>
   <div class="card"><h2 style="margin-top:0">Ring-Rhythmus</h2>
     <label for="s-wear">Ring wird gewechselt nach (Tagen)</label><input type="number" inputmode="numeric" id="s-wear" min="1" max="60" value="${settings.wearDays}">
@@ -1005,11 +1090,6 @@ function ics() {
     'BEGIN:VEVENT', `UID:ring-${e.date}-${e.t}@ringtagebuch`, `DTSTAMP:${stamp}`,
     `DTSTART:${e.date.replace(/-/g, '')}T${e.t}00`, 'DURATION:PT15M', `SUMMARY:${e.title}`, ...icsAlarm(e.title), 'END:VEVENT'])));
 }
-function icsDiary() {
-  openCalendar('tagebuch-erinnerung.ics', icsWrap(['BEGIN:VEVENT', 'UID:diary-daily@ringtagebuch', `DTSTAMP:${icsStamp()}`,
-    `DTSTART:${todayStr().replace(/-/g, '')}T203000`, 'DURATION:PT10M', 'RRULE:FREQ=DAILY', 'SUMMARY:Ringtagebuch ausfüllen',
-    ...icsAlarm('Ringtagebuch ausfüllen'), 'END:VEVENT']));
-}
 
 // ---------- Events ----------
 view.addEventListener('click', ev => {
@@ -1084,6 +1164,10 @@ view.addEventListener('click', ev => {
     case 'aicopy': aiCopy(); return;
     case 'copyurl': copyText(appUrl(), 'Adresse kopiert ✓', 'Kopieren ging nicht – bitte die Adresse abschreiben'); return;
     case 'shareurl': shareUrl(); return;
+    case 'pushon': enablePush(); return;
+    case 'pushoff': disablePush(); return;
+    case 'pushtest': pushApi({ action: 'test' }).then(() => toast('Test-Mitteilung gesendet – kommt gleich')).catch(e => toast(e.message)); return;
+    case 'nopush': store.set(KEYS.pushAsk, 'nein'); el.closest('.insight')?.remove(); toast('Geht jederzeit unter „Mehr“'); return;
     case 'intro': showIntro(); return;
     case 'aishare': share(`ringtagebuch-ki-${period === 'month' ? pMonth : todayStr()}.txt`, aiText(), 'text/plain'); return;
     case 'addmeal': {
@@ -1125,12 +1209,12 @@ view.addEventListener('click', ev => {
     case 'report': report(); return;
     case 'csv': csv(); return;
     case 'ics': ics(); return;
-    case 'icsdiary': icsDiary(); return;
     case 'backup':
       share(`ringtagebuch-backup-${todayStr()}.json`, JSON.stringify({ app: 'ringtagebuch', version: 2, settings, entries }), 'application/json');
       store.set(KEYS.backup, todayStr()); break;
     case 'reset':
       if (!confirm('Wirklich ALLE Tagebuchdaten löschen? Das kann nicht rückgängig gemacht werden. Tipp: vorher ein Backup erstellen.')) return;
+      if (pushOn()) pushApi({ action: 'unsubscribe' }).catch(() => {});
       Object.values(KEYS).forEach(k => localStorage.removeItem(k));
       settings = null; entries = {}; doctor = { date: '', questions: [], notes: '' }; render(true); return;
   }
@@ -1229,6 +1313,13 @@ view.addEventListener('input', ev => {
 
 view.addEventListener('change', ev => {
   const f = ev.target.dataset.f;
+  if (f === 'push0' || f === 'push1') {
+    const t = pushTimes().slice(); if (ev.target.value) t[+f.slice(-1)] = ev.target.value;
+    settings.push = { on: !!(settings.push && settings.push.on), times: t }; saveSettings();
+    if (pushOn()) pushSubscribe(t).then(() => toast('Uhrzeit gespeichert ✓')).catch(e => toast(e.message));
+    else toast('Uhrzeit gespeichert ✓');
+    return;
+  }
   if (f === 'docDate') { doctor.date = ev.target.value; saveDoctor(); toast(ev.target.value ? 'Termin gespeichert ✓' : 'Termin entfernt'); return; }
   if (f === 'docDone') {
     const q = doctor.questions.find(x => x.id === ev.target.closest('.q').dataset.q);
@@ -1245,7 +1336,9 @@ view.addEventListener('change', ev => {
       typeof data.entries === 'object' && !Array.isArray(data.entries);
     if (!ok) { alert('Die Datei ist kein gültiges Ringtagebuch-Backup.'); return; }
     if (!confirm('Vorhandene Daten werden durch das Backup ersetzt. Fortfahren?')) return;
-    settings = data.settings; entries = data.entries; saveSettings(); saveEntries(); render();
+    settings = data.settings; entries = data.entries;
+    if (settings.push) settings.push.on = false; // Mitteilungen gelten pro Gerät: hier neu einschalten
+    saveSettings(); saveEntries(); render();
   });
   ev.target.value = '';
 });
@@ -1323,7 +1416,9 @@ setTimeout(checkUpdate, 1500); // auch beim Start: gibt es auf der DiskStation s
 if (!introSeen()) showIntro(() => whatsNew()); else whatsNew();
 // Offline-Speicher anmelden; eine fertig geladene neue Version gleich übernehmen lassen
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'open-today') { tab = 'today'; curDate = todayStr(); render(true); } });
   navigator.serviceWorker.register('sw.js').then(reg => {
+    pushResync();
     const nudge = () => { if (reg.waiting) reg.waiting.postMessage('skipWaiting'); };
     nudge();
     // Falls eine neue Version wartet (z. B. weil sie fertig wurde, während die Seite lud): mehrfach anstoßen
